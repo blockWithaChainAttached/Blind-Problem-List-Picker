@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blind A2Z Picker</title>
+
+  <!-- 1. CSS: Controls how everything looks (colors, layout, spacing) -->
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: #0f1115;
+      color: #e6e8ec;
+      margin: 0;
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+    }
+    .container { width: 100%; max-width: 680px; }
+    h1 { font-size: 1.4rem; margin: 0 0 16px; color: #f5f7fa; }
+    .card {
+      background: #181b22;
+      border: 1px solid #262b36;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .display-box {
+      text-align: center;
+      padding: 28px 16px;
+    }
+    #problemOutput {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      min-height: 2.5rem;
+      color: #7dd3fc;
+    }
+    #topicHint {
+      margin-top: 8px;
+      font-size: 0.9rem;
+      color: #9ca3af;
+      min-height: 1.2rem;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 18px;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: #2a303d; color: #e6e8ec; }
+    button.success { background: #16a34a; }
+    button.danger { background: #dc2626; padding: 6px 10px; font-size: 0.8rem; }
+    input, textarea {
+      width: 100%;
+      background: #0f1115;
+      border: 1px solid #303746;
+      border-radius: 8px;
+      color: #e6e8ec;
+      padding: 10px;
+      margin-top: 6px;
+      margin-bottom: 12px;
+      font-size: 0.95rem;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    label { font-size: 0.85rem; color: #9ca3af; }
+    .topic-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid #262b36;
+      gap: 12px;
+    }
+    .topic-item:last-child { border-bottom: none; }
+    .meta { font-size: 0.85rem; color: #9ca3af; }
+  </style>
+</head>
+<body>
+
+  <!-- 2. HTML: The skeleton / structure of the page -->
+  <div class="container">
+    <h1>Blind A2Z Picker</h1>
+
+    <!-- Main randomizer card -->
+    <div class="card display-box">
+      <div id="problemOutput">Click "Next"</div>
+      <div id="topicHint"></div>
+      <div class="btn-row">
+        <button id="nextBtn">Next</button>
+        <button id="doneBtn" class="success" disabled>Done / Skip</button>
+        <button id="revealBtn" class="secondary" disabled>Reveal Topic</button>
+      </div>
+    </div>
+
+    <!-- Add new topic form -->
+    <div class="card">
+      <label for="topicName">Topic Name (hidden during practice)</label>
+      <input id="topicName" type="text" placeholder="e.g. Linked List" />
+
+      <label for="problemList">Problems in exact sheet order (one per line)</label>
+      <textarea id="problemList" placeholder="206&#10;876&#10;141&#10;142"></textarea>
+
+      <button id="addTopicBtn">Add Topic</button>
+    </div>
+
+    <!-- Saved topics & progress -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong>Your Topics</strong>
+        <div style="display:flex; gap:8px;">
+          <button id="exportBtn" class="secondary" style="padding:6px 10px; font-size:0.8rem;">Export</button>
+          <button id="importBtn" class="secondary" style="padding:6px 10px; font-size:0.8rem;">Import</button>
+          <input id="importFile" type="file" accept=".json" style="display:none;" />
+        </div>
+      </div>
+      <div id="topicsList"></div>
+    </div>
+  </div>
+
+  <!-- 3. JavaScript: The brain / logic -->
+  <script>
+    const STORAGE_KEY = "blind_a2z_topics_v1";
+
+    // State: array of topic objects -> { name, problems: [...], index: 0 }
+    let topics = loadTopics();
+    let currentTopicIdx = null;
+
+    // Grab HTML elements so JS can read/update them
+    const problemOutput = document.getElementById("problemOutput");
+    const topicHint = document.getElementById("topicHint");
+    const nextBtn = document.getElementById("nextBtn");
+    const doneBtn = document.getElementById("doneBtn");
+    const revealBtn = document.getElementById("revealBtn");
+    const topicsList = document.getElementById("topicsList");
+
+    function loadTopics() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    }
+
+    function saveTopics() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(topics));
+    }
+
+    // Pick a random topic that still has unsolved problems
+    function pickNext() {
+      const available = [];
+      for (let i = 0; i < topics.length; i++) {
+        if (topics[i].index < topics[i].problems.length) {
+          available.push(i);
+        }
+      }
+
+      if (available.length === 0) {
+        currentTopicIdx = null;
+        problemOutput.textContent = topics.length === 0 ? "Add a topic first" : "All done!";
+        topicHint.textContent = "";
+        doneBtn.disabled = true;
+        revealBtn.disabled = true;
+        return;
+      }
+
+      const rand = Math.floor(Math.random() * available.length);
+      currentTopicIdx = available[rand];
+
+      const chosen = topics[currentTopicIdx];
+      problemOutput.textContent = chosen.problems[chosen.index];
+      topicHint.textContent = "";
+      doneBtn.disabled = false;
+      revealBtn.disabled = false;
+    }
+
+    // Advance that topic's pointer by 1
+    function markDone() {
+      if (currentTopicIdx === null) return;
+      topics[currentTopicIdx].index++;
+      saveTopics();
+      renderTopics();
+      pickNext();
+    }
+
+    // Render the list of topics and progress at the bottom
+    function renderTopics() {
+      topicsList.innerHTML = "";
+      if (topics.length === 0) {
+        topicsList.innerHTML = `<div class="meta">No topics yet. Add one above.</div>`;
+        return;
+      }
+
+      for (let i = 0; i < topics.length; i++) {
+        const t = topics[i];
+        const row = document.createElement("div");
+        row.className = "topic-item";
+        row.innerHTML = `
+          <div>
+            <strong>${t.name}</strong>
+            <div class="meta">${t.index} / ${t.problems.length} done</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button class="secondary" style="padding:6px 10px; font-size:0.8rem;" onclick="resetTopic(${i})">Reset</button>
+            <button class="danger" onclick="deleteTopic(${i})">Delete</button>
+          </div>
+        `;
+        topicsList.appendChild(row);
+      }
+    }
+
+    window.resetTopic = function(i) {
+      topics[i].index = 0;
+      saveTopics();
+      renderTopics();
+    };
+
+    window.deleteTopic = function(i) {
+      topics.splice(i, 1);
+      if (currentTopicIdx === i) currentTopicIdx = null;
+      saveTopics();
+      renderTopics();
+    };
+
+    // Button click listeners
+    nextBtn.addEventListener("click", pickNext);
+    doneBtn.addEventListener("click", markDone);
+    revealBtn.addEventListener("click", () => {
+      if (currentTopicIdx !== null) {
+        topicHint.textContent = `Topic: ${topics[currentTopicIdx].name}`;
+      }
+    });
+
+    document.getElementById("addTopicBtn").addEventListener("click", () => {
+      const name = document.getElementById("topicName").value.trim();
+      const raw = document.getElementById("problemList").value;
+      const problems = raw.split("\n").map(line => line.trim()).filter(line => line !== "");
+
+      if (!name || problems.length === 0) return;
+
+      topics.push({ name, problems, index: 0 });
+      saveTopics();
+      renderTopics();
+
+      document.getElementById("topicName").value = "";
+      document.getElementById("problemList").value = "";
+    });
+
+    // Export / Import JSON backup
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(topics, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "blind-a2z-backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("importBtn").addEventListener("click", () => {
+      document.getElementById("importFile").click();
+    });
+
+    document.getElementById("importFile").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        topics = JSON.parse(reader.result);
+        saveTopics();
+        renderTopics();
+      };
+      reader.readAsText(file);
+    });
+
+    // Initial render when page loads
+    renderTopics();
+  </script>
+</body>
+</html>
